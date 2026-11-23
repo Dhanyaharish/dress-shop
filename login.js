@@ -1,4 +1,4 @@
-// Login page. First visit: create a password. After that: log in.
+// Login page. First visit: create a username and password. After that: log in.
 // A correct login lasts until the browser tab is closed or "Log out" is tapped.
 
 (function () {
@@ -14,45 +14,49 @@
     return;
   }
 
-  const setupMode = !ShopAuth.getLock(); // no password yet -> create one
+  const setupMode = !ShopAuth.getLock(); // no login yet -> create one
+  // Older installs have a password but no username: they log in with the password only.
+  const needUser = setupMode || !!ShopAuth.getUsername();
 
   /* ---------- Text in English and Kannada ---------- */
   const I18N = {
     en: {
       "login.title": "Owner login",
-      "login.setupTitle": "Create a password",
-      "login.setupHelp": "First time here. Choose a password for the shop manager and write it down. It cannot be recovered.",
+      "login.setupTitle": "Create your login",
+      "login.setupHelp": "First time here. Choose a username and password for the shop manager and write them down. They cannot be recovered.",
+      "login.username": "Username",
       "login.password": "Password",
       "login.confirm": "Confirm password",
       "login.button": "Log in",
-      "login.create": "Create password and continue",
-      "login.wrong": "Wrong password.",
-      "login.short": "Use at least 4 characters.",
+      "login.create": "Create login and continue",
+      "login.wrong": "Wrong username or password.",
+      "login.needUser": "Enter a username.",
+      "login.short": "Use at least 4 characters for the password.",
       "login.mismatch": "The two passwords do not match.",
       "login.needHttps": "Passwords need a secure (https) page. Open the site from its https link.",
       "login.wait": "Too many wrong tries. Wait {n} seconds.",
-      "login.saveFail": "Could not save the password. Turn off private browsing and try again.",
+      "login.saveFail": "Could not save the login. Turn off private browsing and try again.",
       "login.noSession": "Your browser blocked the login session. Turn off private browsing and try again.",
-      "login.forgot": "Forgot the password? It cannot be recovered. Clearing this browser's site data removes it, but also erases the saved stock and sales unless you have a backup.",
-      "login.back": "← Back to website"
+      "login.forgot": "Forgot the password? It cannot be recovered. Clearing this browser's site data removes it, but also erases the saved stock and sales."
     },
     kn: {
       "login.title": "ಮಾಲೀಕರ ಲಾಗಿನ್",
-      "login.setupTitle": "ಪಾಸ್‌ವರ್ಡ್ ರಚಿಸಿ",
-      "login.setupHelp": "ಮೊದಲ ಬಾರಿ. ಅಂಗಡಿ ನಿರ್ವಹಣೆಗೆ ಪಾಸ್‌ವರ್ಡ್ ಆರಿಸಿ ಮತ್ತು ಬರೆದಿಟ್ಟುಕೊಳ್ಳಿ. ಇದನ್ನು ಮರಳಿ ಪಡೆಯಲು ಸಾಧ್ಯವಿಲ್ಲ.",
+      "login.setupTitle": "ನಿಮ್ಮ ಲಾಗಿನ್ ರಚಿಸಿ",
+      "login.setupHelp": "ಮೊದಲ ಬಾರಿ. ಅಂಗಡಿ ನಿರ್ವಹಣೆಗೆ ಬಳಕೆದಾರ ಹೆಸರು ಮತ್ತು ಪಾಸ್‌ವರ್ಡ್ ಆರಿಸಿ ಮತ್ತು ಬರೆದಿಟ್ಟುಕೊಳ್ಳಿ. ಇವುಗಳನ್ನು ಮರಳಿ ಪಡೆಯಲು ಸಾಧ್ಯವಿಲ್ಲ.",
+      "login.username": "ಬಳಕೆದಾರ ಹೆಸರು",
       "login.password": "ಪಾಸ್‌ವರ್ಡ್",
       "login.confirm": "ಪಾಸ್‌ವರ್ಡ್ ಖಚಿತಪಡಿಸಿ",
       "login.button": "ಲಾಗಿನ್",
-      "login.create": "ಪಾಸ್‌ವರ್ಡ್ ರಚಿಸಿ ಮುಂದುವರಿಸಿ",
-      "login.wrong": "ತಪ್ಪು ಪಾಸ್‌ವರ್ಡ್.",
-      "login.short": "ಕನಿಷ್ಠ 4 ಅಕ್ಷರ ಬಳಸಿ.",
+      "login.create": "ಲಾಗಿನ್ ರಚಿಸಿ ಮುಂದುವರಿಸಿ",
+      "login.wrong": "ತಪ್ಪು ಬಳಕೆದಾರ ಹೆಸರು ಅಥವಾ ಪಾಸ್‌ವರ್ಡ್.",
+      "login.needUser": "ಬಳಕೆದಾರ ಹೆಸರು ನಮೂದಿಸಿ.",
+      "login.short": "ಪಾಸ್‌ವರ್ಡ್‌ಗೆ ಕನಿಷ್ಠ 4 ಅಕ್ಷರ ಬಳಸಿ.",
       "login.mismatch": "ಎರಡೂ ಪಾಸ್‌ವರ್ಡ್‌ಗಳು ಹೊಂದುತ್ತಿಲ್ಲ.",
       "login.needHttps": "ಪಾಸ್‌ವರ್ಡ್‌ಗೆ ಸುರಕ್ಷಿತ (https) ಪುಟ ಬೇಕು. https ಲಿಂಕ್‌ನಿಂದ ತೆರೆಯಿರಿ.",
       "login.wait": "ಹಲವು ತಪ್ಪು ಪ್ರಯತ್ನಗಳು. {n} ಸೆಕೆಂಡ್ ಕಾಯಿರಿ.",
-      "login.saveFail": "ಪಾಸ್‌ವರ್ಡ್ ಉಳಿಸಲು ಆಗಲಿಲ್ಲ. ಪ್ರೈವೇಟ್ ಬ್ರೌಸಿಂಗ್ ಆಫ್ ಮಾಡಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+      "login.saveFail": "ಲಾಗಿನ್ ಉಳಿಸಲು ಆಗಲಿಲ್ಲ. ಪ್ರೈವೇಟ್ ಬ್ರೌಸಿಂಗ್ ಆಫ್ ಮಾಡಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
       "login.noSession": "ನಿಮ್ಮ ಬ್ರೌಸರ್ ಲಾಗಿನ್ ಸೆಷನ್ ತಡೆದಿದೆ. ಪ್ರೈವೇಟ್ ಬ್ರೌಸಿಂಗ್ ಆಫ್ ಮಾಡಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
-      "login.forgot": "ಪಾಸ್‌ವರ್ಡ್ ಮರೆತಿರಾ? ಅದನ್ನು ಮರಳಿ ಪಡೆಯಲು ಸಾಧ್ಯವಿಲ್ಲ. ಈ ಬ್ರೌಸರ್‌ನ ಸೈಟ್ ಡೇಟಾ ಅಳಿಸಿದರೆ ಪಾಸ್‌ವರ್ಡ್ ಹೋಗುತ್ತದೆ, ಆದರೆ ಬ್ಯಾಕಪ್ ಇಲ್ಲದಿದ್ದರೆ ಸ್ಟಾಕ್ ಮತ್ತು ಮಾರಾಟದ ಡೇಟಾವೂ ಅಳಿಯುತ್ತದೆ.",
-      "login.back": "← ವೆಬ್‌ಸೈಟ್‌ಗೆ ಹಿಂತಿರುಗಿ"
+      "login.forgot": "ಪಾಸ್‌ವರ್ಡ್ ಮರೆತಿರಾ? ಅದನ್ನು ಮರಳಿ ಪಡೆಯಲು ಸಾಧ್ಯವಿಲ್ಲ. ಈ ಬ್ರೌಸರ್‌ನ ಸೈಟ್ ಡೇಟಾ ಅಳಿಸಿದರೆ ಪಾಸ್‌ವರ್ಡ್ ಹೋಗುತ್ತದೆ, ಜೊತೆಗೆ ಸ್ಟಾಕ್ ಮತ್ತು ಮಾರಾಟದ ಡೇಟಾವೂ ಅಳಿಯುತ್ತದೆ."
     }
   };
 
@@ -65,7 +69,7 @@
     return s;
   }
 
-  // The shop name the owner saved in the manager (if any).
+  // The shop name the owner saved in the manager's Account tab (if any).
   function shopName() {
     try {
       const d = JSON.parse(localStorage.getItem(DATA_KEY));
@@ -84,6 +88,7 @@
     $("loginSub").firstChild.textContent = t(setupMode ? "login.setupTitle" : "login.title");
     $("loginHelp").textContent = t("login.setupHelp");
     $("loginHelp").hidden = !setupMode;
+    $("userWrap").hidden = !needUser;
     $("confirmWrap").hidden = !setupMode;
     $("loginBtn").textContent = t(setupMode ? "login.create" : "login.button");
     $("loginForgot").textContent = setupMode ? "" : t("login.forgot");
@@ -120,14 +125,16 @@
   $("loginForm").addEventListener("submit", (e) => {
     e.preventDefault();
     $("loginError").hidden = true;
+    const user = $("loginUser").value.trim();
     const pw = $("loginPassword").value;
 
     if (!ShopAuth.canHash()) { fail(t("login.needHttps")); return; }
 
     if (setupMode) {
+      if (!user) { fail(t("login.needUser")); return; }
       if (pw.length < 4) { fail(t("login.short")); return; }
       if (pw !== $("loginConfirm").value) { fail(t("login.mismatch")); return; }
-      ShopAuth.createLock(pw).then(enter).catch(() => fail(t("login.saveFail")));
+      ShopAuth.createLock(pw, user).then(enter).catch(() => fail(t("login.saveFail")));
       return;
     }
 
@@ -137,7 +144,7 @@
       return;
     }
 
-    ShopAuth.checkPassword(pw).then((ok) => {
+    ShopAuth.checkLogin(user, pw).then((ok) => {
       if (ok) {
         setFails({ count: 0, until: 0 });
         enter();
@@ -152,5 +159,5 @@
   });
 
   applyLang();
-  $("loginPassword").focus();
+  (needUser ? $("loginUser") : $("loginPassword")).focus();
 })();

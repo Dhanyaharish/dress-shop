@@ -1,14 +1,21 @@
-// Shared password helpers used by login.html and admin.html.
+// Shared login helpers used by login.html and admin.html.
 // Only a salted hash of the password is saved on this phone/browser, never the password itself.
+// The username is saved next to it. Older installs that have a password but no username still work:
+// they log in with the password only until a username is set in the Account tab.
 
 (function () {
   "use strict";
 
-  var LOCK_KEY = "shopManagerLock.v1";   // { salt, hash }
+  var LOCK_KEY = "shopManagerLock.v1";   // { salt, hash, username }
   var AUTH_KEY = "shopManagerAuth";      // "1" while logged in (cleared when the tab closes)
 
   function getLock() {
     try { return JSON.parse(localStorage.getItem(LOCK_KEY)); } catch (e) { return null; }
+  }
+
+  function getUsername() {
+    var l = getLock();
+    return (l && l.username) || "";
   }
 
   // Password hashing needs a secure page (https or localhost).
@@ -45,12 +52,30 @@
     return hashPassword(password, lock.salt).then(function (h) { return h === lock.hash; });
   }
 
-  // Saves a new password (replaces any old one). Rejects if storage is unavailable.
-  function createLock(password) {
+  // Checks username (when one is set) and password together.
+  function checkLogin(username, password) {
+    var lock = getLock();
+    if (!lock) return Promise.resolve(false);
+    var userOk = !lock.username ||
+      lock.username.toLowerCase() === String(username || "").trim().toLowerCase();
+    return checkPassword(password).then(function (passOk) { return userOk && passOk; });
+  }
+
+  // Saves a new password (replaces the old one). The username is kept unless a new one is given.
+  function createLock(password, username) {
+    var keep = username === undefined ? getUsername() : String(username).trim();
     var salt = toHex(window.crypto.getRandomValues(new Uint8Array(16)));
     return hashPassword(password, salt).then(function (hash) {
-      localStorage.setItem(LOCK_KEY, JSON.stringify({ salt: salt, hash: hash }));
+      localStorage.setItem(LOCK_KEY, JSON.stringify({ salt: salt, hash: hash, username: keep }));
     });
+  }
+
+  // Changes only the username. Returns false if there is no login yet or storage fails.
+  function setUsername(username) {
+    var lock = getLock();
+    if (!lock) return false;
+    lock.username = String(username || "").trim();
+    try { localStorage.setItem(LOCK_KEY, JSON.stringify(lock)); return true; } catch (e) { return false; }
   }
 
   function isLoggedIn() {
@@ -68,9 +93,12 @@
 
   window.ShopAuth = {
     getLock: getLock,
+    getUsername: getUsername,
     canHash: canHash,
     checkPassword: checkPassword,
+    checkLogin: checkLogin,
     createLock: createLock,
+    setUsername: setUsername,
     isLoggedIn: isLoggedIn,
     setLoggedIn: setLoggedIn,
     logout: logout
