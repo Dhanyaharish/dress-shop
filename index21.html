@@ -96,7 +96,7 @@ tr.out td:first-child{border-left:4px solid var(--bad)}
   .app{grid-template-columns:1fr}
   .side{position:fixed;top:auto;bottom:0;left:0;right:0;height:auto;flex-direction:row;padding:0;gap:0;z-index:60;box-shadow:0 -2px 12px rgba(0,0,0,.15)}
   .brand,.side-foot{display:none}
-  .nav-btn{flex:1;justify-content:center;border-radius:0;padding:14px 2px;font-size:.78rem;gap:4px}
+  .nav-btn{flex:1;justify-content:center;border-radius:0;padding:14px 2px;font-size:.75rem;gap:4px}
   .nav-btn.active{background:#fff}
   .main{padding:14px 14px 90px}
   .g4{grid-template-columns:1fr 1fr}.g3,.g2{grid-template-columns:1fr}
@@ -128,6 +128,7 @@ tr.out td:first-child{border-left:4px solid var(--bad)}
     <button class="nav-btn" data-tab="purchases">Purchases</button>
     <button class="nav-btn" data-tab="sales">Sales</button>
     <button class="nav-btn" data-tab="reports">Reports</button>
+    <button class="nav-btn" data-tab="account">Account</button>
     <div class="side-foot">Data is saved in this browser only. Download a backup often.</div>
   </aside>
 
@@ -147,12 +148,11 @@ tr.out td:first-child{border-left:4px solid var(--bad)}
       </div>
       <div class="grid g2">
         <div class="card"><h2>Needs restocking</h2><div id="lowList"></div></div>
-        <div class="card"><h2>Settings &amp; backup</h2>
+        <div class="card"><h2>Alerts &amp; backup</h2>
           <form id="settingsForm" autocomplete="off">
-            <label><span>Shop name</span><input id="setName" maxlength="60" /></label>
             <label><span>Low stock alert when pieces are fewer than</span>
               <input id="setLow" type="number" min="1" step="1" value="3" /></label>
-            <button class="btn sm" type="submit">Save settings</button>
+            <button class="btn sm" type="submit">Save alert setting</button>
           </form>
           <hr style="border:none;border-top:1px solid var(--line);margin:16px 0" />
           <div class="btn-row">
@@ -263,6 +263,33 @@ tr.out td:first-child{border-left:4px solid var(--bad)}
       <div id="report" class="card report"></div>
     </section>
 
+    <!-- ACCOUNT (at the end) -->
+    <section id="tab-account" class="tab">
+      <div class="page-head"><h1>Account</h1></div>
+      <div class="grid g2">
+        <div class="card">
+          <h2>Shop details</h2>
+          <form id="shopNameForm" autocomplete="off">
+            <label><span>Shop name</span><input id="setName" maxlength="60" placeholder="Enter shop name" /></label>
+            <button class="btn sm" type="submit">Save shop name</button>
+          </form>
+        </div>
+        <div class="card">
+          <h2>Change password</h2>
+          <p class="muted" id="passStatus" style="margin-bottom:12px">No local password set.</p>
+          <form id="passForm" autocomplete="off">
+            <label id="curPassWrap" hidden><span>Current password</span><input id="curPass" type="password" autocomplete="current-password" /></label>
+            <label><span>New password</span><input id="newPass" type="password" minlength="4" required autocomplete="new-password" /></label>
+            <label><span>Confirm new password</span><input id="confirmPass" type="password" minlength="4" required autocomplete="new-password" /></label>
+            <div class="btn-row">
+              <button class="btn sm" type="submit">Update password</button>
+              <button id="clearPassBtn" class="btn light sm" type="button" hidden>Remove password</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+
   </main>
 </div>
 
@@ -277,7 +304,7 @@ tr.out td:first-child{border-left:4px solid var(--bad)}
 "use strict";
 var $=function(id){return document.getElementById(id)};
 var LS="shopManagerPro.v1";
-var data={items:[],sales:[],purchases:[],settings:{shopName:"",low:3}};
+var data={items:[],sales:[],purchases:[],settings:{shopName:"",low:3,passSalt:"",passHash:""}};
 
 /* ---------- helpers ---------- */
 function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
@@ -294,8 +321,21 @@ var tt;function toast(m){var e=$("toast");e.textContent=m;e.hidden=false;clearTi
 
 function load(){try{var r=localStorage.getItem(LS);if(r){var d=JSON.parse(r);
   data={items:d.items||[],sales:d.sales||[],purchases:d.purchases||[],
-  settings:Object.assign({shopName:"",low:3},d.settings||{})}}}catch(e){}}
+  settings:Object.assign({shopName:"",low:3,passSalt:"",passHash:""},d.settings||{})}}}catch(e){}}
 function save(){try{localStorage.setItem(LS,JSON.stringify(data));return true}catch(e){toast("Could not save. Storage may be full.");return false}}
+
+/* ---------- password hashing ---------- */
+function hashPassword(password,salt){
+  if(window.crypto&&window.crypto.subtle&&window.TextEncoder){
+    var bytes=new TextEncoder().encode(salt+":"+password);
+    return crypto.subtle.digest("SHA-256",bytes).then(function(buf){
+      return Array.from(new Uint8Array(buf)).map(function(b){return b.toString(16).padStart(2,"0")}).join("");
+    });
+  }
+  var h=2166136261,s=salt+":"+password;
+  for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}
+  return Promise.resolve((h>>>0).toString(16));
+}
 
 /* ---------- bill photos (IndexedDB) ---------- */
 var dbp;
@@ -346,6 +386,16 @@ function shopTitle(){return data.settings.shopName||"Shop Manager"}
 function badgeFor(i){return i.qty===0?'<span class="badge bad">Out of stock</span>':
   i.qty<low()?'<span class="badge warn">Low stock</span>':'<span class="badge">OK</span>'}
 
+function renderAccount(){
+  var hasPass=Boolean(data.settings.passHash);
+  $("setName").value=data.settings.shopName||"";
+  $("curPassWrap").hidden=!hasPass;
+  $("curPass").required=hasPass;
+  $("clearPassBtn").hidden=!hasPass;
+  $("passStatus").textContent=hasPass
+    ?"Local password is set. Enter your current password to change or remove it."
+    :"No local password set. Create one below.";
+}
 function renderTop(){
   var l=lowItems(),b=$("lowBanner");
   $("brandName").textContent=shopTitle();
@@ -393,7 +443,7 @@ function renderPurchases(){
   document.querySelectorAll("#purBody img[data-photo]").forEach(function(im){
     pGet(im.getAttribute("data-photo")).then(function(u){if(u)im.src=u}).catch(function(){})});
 }
-function renderAll(){renderTop();renderDash();renderStock();renderSaleSelect();renderSales();renderPurchases();renderReport()}
+function renderAll(){renderTop();renderDash();renderStock();renderSaleSelect();renderSales();renderPurchases();renderReport();renderAccount()}
 
 /* ---------- tabs ---------- */
 function showTab(n){
@@ -404,11 +454,53 @@ function showTab(n){
 document.querySelectorAll(".nav-btn").forEach(function(b){b.addEventListener("click",function(){showTab(b.dataset.tab)})});
 $("lowBanner").addEventListener("click",function(){showTab("dashboard")});
 
-/* ---------- settings ---------- */
+/* ---------- dashboard alert settings ---------- */
 $("settingsForm").addEventListener("submit",function(e){
   e.preventDefault();
-  data.settings={shopName:$("setName").value.trim(),low:Math.max(1,Math.floor(num($("setLow").value))||3)};
+  data.settings.low=Math.max(1,Math.floor(num($("setLow").value))||3);
   if(save())toast("Saved");renderAll();
+});
+
+/* ---------- account: shop name & password ---------- */
+$("shopNameForm").addEventListener("submit",function(e){
+  e.preventDefault();
+  data.settings.shopName=$("setName").value.trim();
+  if(save())toast("Shop name saved");renderAll();
+});
+$("passForm").addEventListener("submit",function(e){
+  e.preventDefault();
+  var np=$("newPass").value,cp=$("confirmPass").value,cur=$("curPass").value;
+  if(np.length<4){toast("Password must be at least 4 characters.");return}
+  if(np!==cp){toast("New passwords do not match.");return}
+  var proceed=data.settings.passHash
+    ?hashPassword(cur,data.settings.passSalt||"").then(function(h){
+      if(h!==data.settings.passHash){toast("Current password is incorrect.");return false}
+      return true;
+    })
+    :Promise.resolve(true);
+  proceed.then(function(ok){
+    if(!ok)return;
+    var salt=uid();
+    return hashPassword(np,salt).then(function(h){
+      data.settings.passSalt=salt;
+      data.settings.passHash=h;
+      if(save()){
+        $("passForm").reset();
+        renderAccount();
+        toast("Password updated");
+      }
+    });
+  });
+});
+$("clearPassBtn").addEventListener("click",function(){
+  if(!data.settings.passHash)return;
+  var cur=$("curPass").value;
+  hashPassword(cur,data.settings.passSalt||"").then(function(h){
+    if(h!==data.settings.passHash){toast("Enter your current password first to remove it.");return}
+    data.settings.passSalt="";
+    data.settings.passHash="";
+    if(save()){$("passForm").reset();renderAccount();toast("Password removed")}
+  });
 });
 
 /* ---------- stock ---------- */
@@ -463,17 +555,23 @@ function lineVals(){return Array.prototype.map.call($("purLines").children,funct
 }).filter(function(l){return l.name&&l.qty>0})}
 function calcTotal(){$("purTotal").textContent=money(lineVals().reduce(function(s,l){return s+l.qty*l.cost},0))}
 $("addLine").addEventListener("click",function(){addLine()});
-$("purPhoto").addEventListener("change",function(){var f=$("purPhoto").files[0],p=$("purPreview");
-  if(f){p.src=URL.createObjectURL(f);p.hidden=false}else p.hidden=true});
+var purPreviewUrl="";
+function setPurPreview(file){
+  if(purPreviewUrl){URL.revokeObjectURL(purPreviewUrl);purPreviewUrl=""}
+  var p=$("purPreview");
+  if(file){purPreviewUrl=URL.createObjectURL(file);p.src=purPreviewUrl;p.hidden=false}
+  else{p.removeAttribute("src");p.hidden=true}
+}
+$("purPhoto").addEventListener("change",function(){setPurPreview($("purPhoto").files[0])});
 
-function resetPur(){$("purForm").reset();$("purDate").value=today();$("purLines").innerHTML="";addLine();$("purPreview").hidden=true;calcTotal()}
+function resetPur(){$("purForm").reset();$("purDate").value=today();$("purLines").innerHTML="";addLine();setPurPreview(null);calcTotal()}
 $("purForm").addEventListener("submit",function(e){
   e.preventDefault();
   var lines=lineVals();if(!lines.length){toast("Add at least one item with a name and quantity");return}
   var file=$("purPhoto").files[0];
   var job=file?compress(file,1400,.8).then(function(u){var id=uid();return pPut(id,u).then(function(){return id})}):Promise.resolve(null);
   job.then(function(photoId){
-    var saved=[],total=0,becameLow=[];
+    var saved=[],total=0;
     lines.forEach(function(l){
       var it=data.items.find(function(i){return i.name.toLowerCase()===l.name.toLowerCase()});
       if(it){it.qty+=l.qty;if(l.cost)it.cost=l.cost;if(l.sell)it.price=l.sell}
@@ -582,7 +680,7 @@ function renderReport(){
   var P=0,VC=0,VS=0,L=0;items.forEach(function(i){P+=i.qty;VC+=i.qty*num(i.cost);VS+=i.qty*num(i.price);if(i.qty<low())L++});
   h+=sec("Current stock")+'<p class="muted">Stock is shown as it is today. Past stock levels are not recorded.</p><div class="sumgrid" style="margin:8px 0">'+
     kv("Total pieces",P)+kv("Low stock items",L)+kv("Value at cost",money(VC))+kv("Value at selling price",money(VS))+"</div>";
-  h+=items.length?tbl(["Item","Category","Qty","Cost","Price","Value","Status"],["l","l","r","r","r","r","l"],
+  h+=items.length?tbl(["Item","Category","Qty","Cost","Price","Cost value","Status"],["l","l","r","r","r","r","l"],
     items.map(function(i){return[i.name,i.category||"",String(i.qty),money(i.cost),money(i.price),money(i.qty*num(i.cost)),i.qty===0?"Out of stock":i.qty<low()?"Low stock":"OK"]})):none();
 
   h+=sec("Wholesale purchases");
@@ -603,7 +701,7 @@ $("repPrint").addEventListener("click",function(){
 });
 $("repCsv").addEventListener("click",function(){
   var c=choice(),rd=reportData(c);
-  var q=function(v){v=String(v==null?"":v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  var q=function(v){v=String(v==null?"":v);if(/^[=+\-@\t\r]/.test(v))v="'"+v;return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
   var rows=[["Type","Date","Item","Qty","Price / Cost","Total"]];
   rd.sales.forEach(function(s){rows.push(["Sale",s.date,s.name,s.qty,s.price,s.qty*s.price])});
   rd.purs.forEach(function(p){p.lines.forEach(function(l){rows.push(["Purchase",p.date,l.name,l.qty,l.cost,l.qty*l.cost])})});
@@ -630,9 +728,9 @@ $("importFile").addEventListener("change",function(e){
     var d;try{d=JSON.parse(r.result)}catch(x){toast("This file is not a valid backup.");return}
     if(!d||!Array.isArray(d.items)||!Array.isArray(d.sales)){toast("This file is not a valid backup.");return}
     if(!confirm("This replaces all current data. Continue?"))return;
-    data={items:d.items,sales:d.sales,purchases:d.purchases||d.bills||[],settings:Object.assign({shopName:"",low:3},d.settings||{})};
+    data={items:d.items,sales:d.sales,purchases:d.purchases||d.bills||[],settings:Object.assign({shopName:"",low:3,passSalt:"",passHash:""},d.settings||{})};
     data.purchases.forEach(function(p){if(!p.lines)p.lines=[]});
-    save();$("setName").value=data.settings.shopName||"";$("setLow").value=low();
+    save();$("setLow").value=low();
     pClr().catch(function(){}).then(function(){return Promise.all((d.photos||[]).map(function(p){return pPut(p.id,p.url||p.dataUrl)}))})
       .catch(function(){}).then(function(){renderAll();toast("Backup restored")});
   };
@@ -641,7 +739,7 @@ $("importFile").addEventListener("change",function(e){
 
 /* ---------- start ---------- */
 load();
-$("setName").value=data.settings.shopName||"";$("setLow").value=low();
+$("setLow").value=low();
 $("saleDate").value=today();$("repDate").value=today();
 resetPur();alertBtn();renderAll();
 var ln=lowItems();
